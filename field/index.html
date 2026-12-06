@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ja" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f5f4ef">
+<meta name="description" content="現場調査、JWW・DXF図面解析、数量拾い、改修積算、見積書作成をつなぐKAKU ALL">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="KAKU ALL">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<title>KAKU ALL | 現場調査・図面解析・積算</title>
+<link rel="stylesheet" href="./css/app.css">
+<link rel="stylesheet" href="./css/field.css">
+<script>
+  try { var t = localStorage.getItem('kaku-all-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+</head>
+<body>
+<div class="shell">
+  <aside class="side" id="side"></aside>
+  <div class="main">
+    <header class="top" id="top"></header>
+    <main class="content" id="view"><div class="empty">KAKU ALL を起動しています…</div></main>
+  </div>
+</div>
+<nav class="bottom" id="bottom" aria-label="メイン"></nav>
+<div id="print"></div>
+<noscript>KAKU ALL を使うには JavaScript を有効にしてください。</noscript>
+<script>
+  (function () {
+    var view = document.getElementById('view');
+    var placeholder = view.firstElementChild;
+    var reported = false;
+    function report(message) {
+      if (reported || !view.contains(placeholder)) return;
+      reported = true;
+      placeholder.textContent = message;
+      var retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn';
+      retry.textContent = '読み込み直す';
+      retry.onclick = function () {
+        var url = new URL(location.href);
+        url.searchParams.set('retry', String(Date.now()));
+        location.replace(url.href);
+      };
+      placeholder.appendChild(document.createElement('br'));
+      placeholder.appendChild(retry);
+    }
+    window.addEventListener('error', function (event) {
+      if ((event.target && event.target.id === 'kaku-main') || event instanceof ErrorEvent) {
+        report('KAKU ALLの読み込みでエラーが起きました。');
+      }
+    }, true);
+    window.setTimeout(function () {
+      report('KAKU ALLの起動に時間がかかっています。');
+    }, 10000);
+  }());
+</script>
+<script id="kaku-main" type="module" src="./js/main.js"></script>
+</body>
+</html>

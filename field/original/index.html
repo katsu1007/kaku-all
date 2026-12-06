@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101820"><title>KAKU ORIGIN | CAD読込・レイヤー検証</title><link rel="stylesheet" href="./origin.css"></head>
+<body><header class="topbar"><div class="brand"><span class="mark">K</span><div><b>KAKU <em>ORIGIN</em></b><small>CAD READER · LAYER INSPECTOR</small></div></div><div class="status" id="status">待機中</div></header>
+<main class="layout"><aside class="rail">
+<section class="panel"><div class="eyebrow">SOURCE FILE</div><h1>図面読込</h1><p class="muted">JWWの図形・レイヤー構成を読み込み、レイヤー別に表示を確認します。</p><label class="filepick" for="file">＋ JWW / DXFを読み込む</label><input id="file" type="file" accept=".jww,.jwc,.dxf"><div class="progress" id="progress" hidden><span id="progressBar"></span></div><p class="hint" id="fileHint">ファイルはブラウザ内で解析します。</p></section>
+<section class="panel"><div class="eyebrow">READ REPORT</div><div class="stats"><div><strong id="entityCount">—</strong><span>図形要素</span></div><div><strong id="layerCount">—</strong><span>レイヤー</span></div><div><strong id="textCount">—</strong><span>文字要素</span></div></div><dl class="meta" id="meta"><div><dt>形式</dt><dd>未読込</dd></div></dl></section>
+<section class="panel layer-panel"><div class="layer-head"><div><div class="eyebrow">LAYER CONTROL</div><h2>レイヤー一覧</h2></div><div class="layer-actions"><button id="allOn" disabled>全表示</button><button id="allOff" disabled>全非表示</button></div></div><div id="layerList" class="layer-list"><div class="empty">JWWを読み込むと、グループ・レイヤー一覧が表示されます。</div></div></section>
+<section class="panel boundary-panel"><div class="eyebrow">ROOM BOUNDARY</div><h2>区画境界に使うレイヤー</h2><p class="muted">壁・間仕切りのレイヤーだけを選択。家具・寸法・文字レイヤーは選ばないでください。</p><div class="boundary-actions"><button id="suggestBoundary" disabled>壁候補を自動選択</button><button id="clearBoundary" disabled>選択解除</button></div><input id="boundarySearch" class="boundary-search" type="search" placeholder="レイヤー名で検索" disabled><div id="boundarySummary" class="muted">図面読込後に設定できます。</div><div id="boundaryLayerList" class="boundary-list"><div class="empty">先にJWWを読み込んでください。</div></div></section>
+<section class="panel"><div class="eyebrow">DIAGNOSTICS</div><div id="inspection" class="inspection">読込後にバージョン、レイヤー状態、未対応要素、警告を表示します。</div></section>
+</aside><section class="workspace"><div class="canvas-head"><div><b id="drawingName">図面未読込</b><small id="drawingMeta">JWW / DXF</small></div><div class="tools"><select id="frameSelect" disabled aria-label="図面選択"><option value="-1">全体表示</option></select><button id="detectRooms" disabled>区画を抽出</button><button id="toggleRooms" disabled>区画表示</button><button id="fit" disabled>全体表示</button></div></div><div class="canvas-wrap" id="canvas"><div class="placeholder">図面ファイルを読み込んでください</div></div><footer><span id="coords">座標単位：読込待ち</span><span>KAKU ORIGIN · LAYER FIRST</span></footer></section></main>
+<script>
+(function(){
+  function report(message){
+    var box=document.getElementById("bootError");
+    if(!box){box=document.createElement("div");box.id="bootError";box.style.cssText="position:fixed;z-index:99999;left:8px;right:8px;bottom:8px;padding:12px;background:#5b2020;color:white;border:2px solid #ff7777;border-radius:8px;font:13px/1.5 sans-serif;white-space:pre-wrap;max-height:35vh;overflow:auto";document.body.appendChild(box);}
+    box.hidden=false;box.textContent="KAKU 起動・読込診断：\\n"+String(message);
+  }
+  window.addEventListener("error",function(e){report("JavaScriptエラー： "+(e.message||"詳細不明")+"\\n"+(e.filename||"")+" "+(e.lineno||""));});
+  window.addEventListener("unhandledrejection",function(e){var r=e.reason;report("非同期エラー： "+(r&&r.stack||r&&r.message||String(r)));});
+  window.__kakuBootReport=report;
+  setTimeout(function(){if(!window.__kakuReady)report("origin.js が起動していません。ページの再読込、またはスクリプト取得失敗の可能性があります。");},5000);
+})();
+</script>
+<script type="module" src="./origin.js?v=20261125-roomscale-dimsem3" onerror="window.__kakuBootReport&&window.__kakuBootReport('origin.js の取得または実行に失敗しました。通信・キャッシュ・モジュール構文を確認してください。')"></script></body></html>
