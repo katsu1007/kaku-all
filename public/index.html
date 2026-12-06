@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f4f7f5">
+  <meta name="description" content="図面を選び、読み込み結果を確認する見積エンジン">
+  <title>図面を読み込む — 見積エンジン</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="manifest" href="/manifest.webmanifest">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="見積エンジン ホーム"><span class="brand-mark">見</span><span><b>見積エンジン</b><small>図面から、見積の準備を。</small></span></a>
+    <span class="local-badge"><i></i>ファイルは端末内で処理</span>
+  </header>
+  <main>
+    <nav class="steps" aria-label="作業の流れ">
+      <div class="step active"><span>1</span><b>図面を読み込む</b></div><i></i><div class="step upcoming"><span>2</span><b>内容を確認</b></div><i></i><div class="step upcoming"><span>3</span><b>見積を作成</b></div>
+    </nav>
+    <section class="material-search" aria-labelledby="material-search-title">
+      <div class="material-search-heading"><div><p class="eyebrow">材料カタログ · 8品番</p><h2 id="material-search-title">壁紙・床材の品番を探す</h2><p>壁紙5品番・床材3品番を検索し、部屋のプレビューへ反映できます。</p></div><span class="catalog-tag">サンゲツ · 公式商品情報</span></div>
+      <form id="material-search-form" class="material-search-form" role="search"><label class="visually-hidden" for="material-query">品番または商品名</label><input id="material-query" type="search" placeholder="例：SP2503、HM-17044" autocomplete="off"><button type="submit">検索</button></form>
+      <div id="material-results" class="material-results" role="status" aria-live="polite"><p>登録品番：SP2501・SP2502・SP2503・SP2505・SP2506／HM-17043・HM-17044・HM-17045</p></div>
+    </section>
+    <section class="room-preview-panel" aria-labelledby="room-preview-title">
+      <div class="room-preview-heading"><div><p class="eyebrow">FINISH PREVIEW</p><h2 id="room-preview-title">壁紙・床材を部屋に反映</h2><p>選んだ仕上げのイメージを角度をつけて確認できます。</p></div><span class="sample-badge">見本の部屋</span></div>
+      <div class="room-material-controls">
+        <label>壁紙<select id="preview-wall-material"><option value="SP2501">SP2501 · サンゲツ</option></select></label>
+        <label>床材<select id="preview-floor-material"><option value="HM-17043">HM-17043 · サンゲツ</option></select></label>
+      </div>
+      <div class="room-stage" role="img" aria-label="選択した壁紙と床材を貼った見本の部屋の3D風プレビュー">
+        <canvas id="drawn-room-preview" aria-label="選択区画を立体表示したプレビュー" hidden></canvas><div class="room-model">
+          <div class="room-backwall material-wall"></div><div class="room-leftwall material-wall"></div><div class="room-floor material-floor"></div>
+          <div class="room-baseboard"></div><div class="room-window"><span></span></div>
+        </div>
+      </div>
+      <div class="room-preview-caption"><span id="preview-wall-label">壁紙：SP2501</span><span id="preview-floor-label">床材：HM-17043</span></div>
+      <p class="room-preview-note">見本は仮形状です。模様は商品説明をもとにした簡易イメージで、公式画像や実物の色・柄・縮尺を再現していません。区画候補の表示では、壁厚・ドアや窓などの開口は再現しません。</p>
+    </section>
+    <section class="intro">
+      <p class="eyebrow">STEP 1 · 図面の読み込み</p>
+      <h1>まずは、図面を<br class="mobile-break">選びましょう</h1>
+      <p class="intro-copy">お手元のJWWまたはDXFを選択してください。読み込んだ結果をこの画面で確認できます。</p>
+    </section>
+    <section class="upload-card" aria-labelledby="upload-title">
+      <div class="upload-head"><div><span class="number-badge">1</span><div><h2 id="upload-title">図面を追加</h2><p>ファイルを選ぶだけで読み込みが始まります</p></div></div><span class="count-pill" id="file-count">0 / 10</span></div>
+      <label class="dropzone" id="dropzone" for="file-picker">
+        <span class="upload-icon" aria-hidden="true">↑</span>
+        <span class="drop-title">ここを押して図面を選択</span>
+        <span class="drop-desc">複数の図面をまとめて選べます</span>
+        <span class="formats">対応形式：DXF（ASCII）・JWW（v2.30／v7.00を含む一部対応）</span>
+        <input id="file-picker" type="file" accept=".dxf,.jww,application/dxf" multiple>
+      </label>
+      <div class="upload-notes"><span>最大10図面</span><span>1ファイル25MBまで</span><span>DWGは未対応</span></div>
+      <p id="status-message" class="status-message" role="status" aria-live="polite">まだ図面はありません。上のボタンから選んでください。</p>
+    </section>
+    <section class="workspace" aria-labelledby="select-title">
+      <div class="section-heading"><div><span class="number-badge muted">2</span><div><h2 id="select-title">読み込み結果を確認</h2><p>複数ある場合は、図面を切り替えて見られます</p></div></div><button class="clear-button" id="clear-button" type="button" disabled>一覧をクリア</button></div>
+      <div class="selector-row"><label for="drawing-select">確認する図面</label><select id="drawing-select" disabled><option value="">図面を追加してください</option></select></div>
+      <div class="empty-state" id="empty-state"><div class="empty-art"><span></span><span></span><span></span></div><strong>図面を追加すると、ここに結果が表示されます</strong><p>図面ファイルはこの端末から外へ送られません。</p></div>
+      <article class="result-card" id="result-card" hidden>
+        <div class="result-title"><div><p class="eyebrow" id="result-format">—</p><h3 id="result-name">—</h3></div><span class="result-status" id="result-status">—</span></div>
+        <div class="metrics" id="metrics"></div>
+        <div class="preview-head"><div><p class="eyebrow">図面の見た目</p><h4>線のプレビュー</h4></div><span id="preview-caption">—</span></div>
+        <div class="canvas-wrap"><canvas id="drawing-preview" aria-label="選択した図面の線のプレビュー"></canvas><div class="preview-empty" id="preview-empty" hidden>表示できる線分がありません</div></div><section class="area-panel" aria-labelledby="area-title"><div class="area-title-row"><div><h4 id="area-title">閉じた境界の区画候補</h4><p>候補です。家具と部屋を完全には区別できません。境界・単位・縮尺を確認してください。</p></div><label>初期壁高さ <input id="default-height" type="number" min="0.1" step="0.1" value="2.4"> m</label></div><div id="area-candidates" class="area-candidates"><p class="area-empty">面積候補はまだありません。</p></div></section>
+        <div class="layer-heading"><h4>読み込み時の注意</h4><span id="layer-count">—</span></div>
+        <ul class="diagnostics" id="diagnostics"></ul>
+        <details class="entity-details"><summary>要素の種類別件数を見る</summary><div id="entity-counts"></div></details>
+      </article>
+    </section>
+    <aside class="caveat"><span class="caveat-icon" aria-hidden="true">!</span><div><h2>この画面で確認できること</h2><p>JWWはezjwwを使い、ブラウザー内で読み込みます。ブロック展開を試み、プレビューと家具・設備の未分類候補に使いますが、一部の図形・画像・複雑な表示は省略されることがあります。候補は正しい器具名や数量を示すものではありません。面積は図面のmm実寸と縮尺が確認できないと表示しません。部屋や器具の判定、見積数量の正確さは保証しません。DXFはASCII形式のみ対応し、DWGは未対応です。</p></div></aside>
+    <footer><span>図面データはブラウザー内だけで処理します。</span><span>試作版 · 見積・施工判断には使用しないでください</span></footer>
+  </main>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
