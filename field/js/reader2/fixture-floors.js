@@ -4,7 +4,7 @@ import { faceInteriorPoint } from '../drawing.js';
 import { roomRegistrationSheet } from '../takeoff-assist.js';
 import { outlineOfCells, simpleRing } from './room-boundaries.js';
 
-const equipmentNames = { counter: '洗面台下', sink: '洗面台下', slop: 'SK下' };
+const equipmentNames = { counter: '洗面台下', washCounter: '洗面台下', washBasin: '洗面台下', sink: '洗面台下', slop: 'SK下' };
 const round = n => Math.round(n * 1000) / 1000;
 const graphLine = ([x1, y1, x2, y2]) => ({ x1, y1, x2, y2 });
 

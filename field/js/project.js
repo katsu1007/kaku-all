@@ -13,6 +13,7 @@ import { classifyRoomLines } from './reader2/room-lines.js';
 import { roomFromThresholds } from './reader2/room-boundaries.js';
 import { addFixtureFloorZones, withFixtureFloor } from './reader2/fixture-floors.js';
 import { recoverToiletCommonFloor } from './reader2/toilet-common-floor.js';
+import { bowlCount, fixtureBowlSpec, fixtureTakeoff } from './fixture-takeoff.js';
 import { curtainZones, separateCurtainFaces } from './reader2/curtain-zones.js';
 import { measuredWallLength, verifyWallOpenings, wallLineKey } from './reader2/wall-openings.js';
 import { modelFor, normalizeText } from './reader2/text.js';
@@ -473,56 +474,64 @@ function r2row(d) {
 function fixSummary(d) {
   const fx = d.fixtures || [];
   if (!fx.length) return d.fixtures ? '<div class="small muted" style="margin-top:8px">器具は見つかりませんでした。</div>' : '';
-  const c = {}; fx.forEach(x => { c[x.t] = (c[x.t] || 0) + 1; });
+  const rows = fixtureTakeoff(fx, registrationSheets(d));
   const candidates = {};
-  fx.forEach(x => { const m = x.symbolMatch; if (m && m.verdict !== 'unknown' && m.category) candidates[m.category] = (candidates[m.category] || 0) + 1; });
+  rows.flatMap(row => row.fixtures).forEach(x => { const m = x.symbolMatch; if (m && m.verdict !== 'unknown' && m.category) candidates[m.category] = (candidates[m.category] || 0) + 1; });
   const candidateText = Object.entries(candidates).map(([name, n]) => `${name} ${n}`).join('・');
   return `<div class="row" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><b class="small">図面の器具</b>
-    ${Object.entries(c).map(([t, n]) => `<span class="pill ${t === 'unknown' ? 'warn' : t === 'other' ? '' : 'info'}">${esc(FIX_NAMES[t] || t)} ${n}</span>`).join('')}
+    ${rows.map(row => `<span class="pill ${row.type === 'unknown' ? 'warn' : row.type === 'other' ? '' : 'info'}">${esc(FIX_NAMES[row.type] || row.type)} ${row.qty}${row.type === 'washCounter' ? ` 台（${fixtureBowlSpec(row)}）` : ''}</span>`).join('')}
     <span class="spacer"></span><button class="btn sm primary" data-act="fixLines">${icon('list')}器具を明細に入れる</button>
     ${candidateText ? `<div class="small muted" style="flex-basis:100%">シンボル辞書の参考候補：${esc(candidateText)}（寸法照合のみ・自動確定や数量変更はしません）</div>` : ''}
   </div>`;
 }
 
 function fixLinesDialog(p, after) {
-  const fx = (p.drawing && p.drawing.fixtures) || [];
-  const c = {}; fx.forEach(x => { c[x.t] = (c[x.t] || 0) + 1; });
+  const d = p.drawing, sheets = registrationSheets(d);
+  const selectedAlternatives = new Set(sheets.filter(sheet => sheet.alt && sheet.use).map(sheet => sheet.key));
+  if (roomRegistrationSheetGroups(sheets).some(group => group.filter(key => selectedAlternatives.has(key)).length > 1)) {
+    toast('同じ階の別案が選ばれています。器具を拾う案を1つに絞ってください。', { bad: true });
+    return;
+  }
+  const rows = fixtureTakeoff(d.fixtures || [], sheets);
   const items = masterItems();
-  const types = Object.keys(c).filter(t => FIX_ITEMS[t]);
+  const eligible = rows.filter(row => Object.hasOwn(FIX_ITEMS, row.type));
+  if (!eligible.length) { toast('選んだ図に明細へ入れられる器具がありません。'); return; }
+  const byKey = new Map(eligible.map(row => [row.key, row]));
   const opts2 = (t, kind, def) => {
     const words = FIX_WORDS[t] || [];
     const list = items.filter(i => words.some(w => i.name.includes(w)) && (kind === 'labor' ? i.kind === 'labor' : i.kind !== 'labor'));
     return `<option value="">入れない</option>` + list.map(i => `<option value="${esc(i.id)}" ${i.id === def ? 'selected' : ''}>${esc(i.name)}${i.spec ? ' ' + esc(i.spec) : ''}（${yen(i.price)}）</option>`).join('');
   };
-  const skip = (c.unknown || 0) + (c.other || 0);
+  const skip = rows.filter(row => !Object.hasOwn(FIX_ITEMS, row.type)).reduce((sum, row) => sum + row.qty, 0);
   /* 新しい読み取りを選んだ図面で、図面の表（設備機器）に品番が書いてあれば、本体の行の品番に入れる */
   const eq = (p.drawing && p.drawing.reader === 'v2' && p.drawing.analysis && p.drawing.analysis.equip) || [];
   const codeOfType = t => modelFor(t, eq);
   const m = modal({
     title: '図面の器具を明細に入れる', wide: true,
     body: `<p class="small muted" style="margin-top:0">種類ごとに、入れる品目と数を確かめてください。前に入れた器具の行は入れ直します。${skip ? `「判定保留」「器具ではない」の ${skip} 個は入れません。` : ''}</p>
-      <div class="grid" style="gap:10px">${types.map(t => `<div class="card" style="padding:12px" data-ft="${t}"><div class="row" style="margin-bottom:8px"><b>${esc(FIX_NAMES[t])}</b><span class="pill info">図面で ${c[t]} 個</span>${codeOfType(t) ? `<span class="pill ok">図面の品番 ${esc(codeOfType(t))}</span>` : ''}</div>
+      <div class="grid" style="gap:10px">${eligible.map(({ key, type: t, bowls, qty }) => `<div class="card" style="padding:12px" data-ft="${esc(key)}"><div class="row" style="margin-bottom:8px"><b>${esc(FIX_NAMES[t])}</b><span class="pill info">図面で ${qty} ${t === 'washCounter' ? `台（${fixtureBowlSpec({ type: t, bowls })}）` : '個'}</span>${codeOfType(t) ? `<span class="pill ok">図面の品番 ${esc(codeOfType(t))}</span>` : ''}</div>
         <div class="grid g3"><label class="f">本体<select class="in" data-k="body">${opts2(t, 'mat', FIX_ITEMS[t][0])}</select></label>
         <label class="f">取付の手間<select class="in" data-k="labor">${opts2(t, 'labor', FIX_ITEMS[t][1])}</select></label>
-        <label class="f">数<input class="in num" type="number" inputmode="numeric" data-k="n" value="${c[t]}"></label></div></div>`).join('') || '<p class="muted">明細に入れられる器具がありません。</p>'}</div>`,
+        <label class="f">数<input class="in num" type="number" inputmode="numeric" min="0" step="1" data-k="n" value="${qty}"></label></div></div>`).join('')}</div>`,
     foot: `<button class="btn" data-close>やめる</button><button class="btn primary" id="fxGo">明細に入れる</button>`
   });
   $('#fxGo', m.el).onclick = () => {
-    let added = 0;
+    const invalid = $$('[data-k=n]', m.el).find(input => !input.checkValidity());
+    if (invalid) { invalid.reportValidity(); return; }
+    const lines = [];
     $$('[data-ft]', m.el).forEach(row => {
-      const t = row.dataset.ft, n = Number($('[data-k=n]', row).value) || 0;
-      p.lines = p.lines.filter(l => l.fromFix !== t);
+      const group = byKey.get(row.dataset.ft), t = group.type, n = bowlCount($('[data-k=n]', row).value);
       if (!(n > 0)) return;
       ['body', 'labor'].forEach(k => {
         const id = $(`[data-k=${k}]`, row).value; const it = id && items.find(i => i.id === id); if (!it) return;
         /* ステンレス流しは寸法で作ってもらう物なので、図面の大きさ（長さ×奥行）を規格に書いておく */
-        const dim = t === 'trough' && k === 'body' ? [...new Set(fx.filter(x => x.t === t && x.b).map(x => { const a = Math.abs(x.b[2] - x.b[0]), b2 = Math.abs(x.b[3] - x.b[1]); return `長さ${fmt(Math.max(a, b2), 2)}m×奥行${fmt(Math.min(a, b2), 2)}m`; }))].join('・') : '';
-        p.lines.push({ id: uid('l'), itemId: it.id, name: it.name, spec: [it.spec, dim].filter(Boolean).join(' '), unit: it.unit, kind: it.kind, price: it.price || '', cost: '', loss: '', sheet: 0, cat: it.cat, qty: n, basis: null, fromFix: t, ...(k === 'body' && codeOfType(t) ? { code: codeOfType(t) } : {}) });
-        added++;
+        const dim = t === 'trough' && k === 'body' ? [...new Set(group.fixtures.filter(x => x.b).map(x => { const a = Math.abs(x.b[2] - x.b[0]), b2 = Math.abs(x.b[3] - x.b[1]); return `長さ${fmt(Math.max(a, b2), 2)}m×奥行${fmt(Math.min(a, b2), 2)}m`; }))].join('・') : '';
+        lines.push({ id: uid('l'), itemId: it.id, name: it.name, spec: [it.spec, dim, fixtureBowlSpec(group)].filter(Boolean).join(' '), unit: it.unit, kind: it.kind, price: it.price || '', cost: '', loss: '', sheet: 0, cat: it.cat, qty: n, basis: null, fromFix: t, ...(k === 'body' && codeOfType(t) ? { code: codeOfType(t) } : {}) });
       });
     });
+    p.lines = [...p.lines.filter(l => !l.fromFix), ...lines];
     touch(p); m.close(); after && after();
-    toast(added ? `器具の行を ${added} 行入れました（③工事で確かめてください）` : '入れる行がありませんでした');
+    toast(lines.length ? `器具の行を ${lines.length} 行入れました（③工事で確かめてください）` : '入れる行がありませんでした');
   };
 }
 
@@ -861,7 +870,7 @@ function stepRooms(ctx) {
   const joinRoot = (i) => { const J = p.drawing.faceJoin || {}; let k = 0; while (J[i] != null && k++ < 20) i = J[i]; return i; };
   /* 部屋の区画に、そこへまとめた区画を足す */
   const withJoined = (ids) => { const d = p.drawing, J = d.faceJoin || {}, S = new Set(ids); let more = true; while (more) { more = false; Object.entries(J).forEach(([a, b]) => { if (S.has(b) && !S.has(+a)) { S.add(+a); more = true; } }); } return withFixtureFloor(S, d.plan.faces, d.faceOff); };
-  const FIX_SIZE = { toilet: [0.46, 0.8], urinal: [0.4, 0.36], counter: [1.2, 0.5], sink: [0.45, 0.36], slop: [0.8, 0.52], trough: [3.6, 0.6], bath: [1.6, 1.6], kitchen: [2.55, 0.65] };
+  const FIX_SIZE = { toilet: [0.46, 0.8], urinal: [0.4, 0.36], counter: [1.2, 0.5], washCounter: [1.6, 0.5], washBasin: [0.45, 0.36], sink: [0.45, 0.36], slop: [0.8, 0.52], trough: [3.6, 0.6], bath: [1.6, 1.6], kitchen: [2.55, 0.65] };
   const BACKS = [['N', '上'], ['E', '右'], ['S', '下'], ['W', '左']];
   const fxList = () => (p.drawing && p.drawing.fixtures) || [];
   const owner = () => { const m = new Map(); p.rooms.forEach(r => (r.faces || []).forEach(i => m.set(i, r.color)));
@@ -992,7 +1001,7 @@ function stepRooms(ctx) {
         const lightItems = masterItems().filter(i => /^e-(dl|clight|bl|base)/.test(i.id));
         const W = lightWires(p), n = (p.drawing.lights || []).length;
         const res = pr.map(r => { const k = (p.drawing.lights || []).filter(x => x.room === r.id).length; if (!k) return ''; const u = r.lightUse || ''; const F = (r.faces || []).map(i => p.drawing.plan.faces.find(f => f.i === i)).filter(Boolean); const lx = u && F[0] ? Math.round(luxOf(F[0].poly, Number(r.h) || planCH(p.drawing.plan) || opts().ceilH, u, r.lightLm || 800, k, Number(r.area) || F.reduce((t, f) => t + (f.area || 0), 0), Number(r.perim) || 0) / 10) * 10 : 0; const tgt = (USES.find(x => x[0] === u) || [])[2]; return `<span class="pill ${lx && tgt && lx < tgt * 0.95 ? 'warn' : 'info'}">${esc(r.name)} ${k}台${lx ? `・約${lx}lx（目標${tgt}）` : ''}</span>`; }).join('');
-        const hasOut = (p.drawing.fixtures || []).some(x => x.out || ((x.t === 'toilet' || x.t === 'counter') && x.back));
+        const hasOut = (p.drawing.fixtures || []).some(x => x.out || ((x.t === 'toilet' || x.t === 'counter' || x.t === 'washCounter') && x.back));
         if (!pr.length && lset.room !== 'faces') lset.room = 'faces';
         bar.innerHTML = `
           <div class="grid g4" style="width:100%;align-items:end">
@@ -1063,8 +1072,9 @@ function stepRooms(ctx) {
         const types = Object.entries(FIX_NAMES);
         bar.innerHTML = x ? `<b class="small">選んだ器具</b>
             <select class="in" data-fx="t" style="width:auto;min-height:40px">${types.map(([k, n]) => `<option value="${k}" ${x.t === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
+            ${x.t === 'washCounter' ? `<label class="row small muted">ボウル数<input class="in num" type="number" inputmode="numeric" min="1" step="1" data-fx="bowls" value="${bowlCount(x.bowls) ?? ''}" style="width:70px"></label>` : ''}
             <label class="row small muted" style="gap:6px">壁側<select class="in" data-fx="back" style="width:auto;min-height:40px"><option value="">—</option>${BACKS.map(([k, n]) => `<option value="${k}" ${x.back === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-            ${(x.t === 'toilet' || x.t === 'counter') ? `<button class="btn sm" data-act="fxFlip">コンセントを反対側へ${x.flip ? '（反対側にしています）' : ''}</button>` : ''}
+            ${(x.t === 'toilet' || x.t === 'counter' || x.t === 'washCounter') ? `<button class="btn sm" data-act="fxFlip">コンセントを反対側へ${x.flip ? '（反対側にしています）' : ''}</button>` : ''}
             <button class="btn sm danger" data-act="fxDel">${icon('trash')}消す</button><button class="btn sm ghost" data-act="fxDone">選ぶのをやめる</button>`
           : addAt ? `<b class="small">ここに器具を足す</b>${hint ? `<span class="small muted">近くの注記：${esc(hint.name)}。図形と位置を確認してください。</span>` : ''}
             <select class="in" id="fxNewT" style="width:auto;min-height:40px">${types.filter(([k]) => FIX_SIZE[k]).map(([k, n]) => `<option value="${k}" ${hint?.type === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
@@ -1997,7 +2007,7 @@ function stepRooms(ctx) {
     if (wr && e.target.dataset.wk) { const w = (p.drawing.walls || []).find(x => x.id === wr.dataset.wall); if (w) { const k = e.target.dataset.wk; if (k === 'more') { if (e.target.value) (w.more = w.more || []).push(e.target.value); } else if (k === 'room') w.room = e.target.value; else w[k === 'open' ? 'open' : 'h'] = Math.max(0, Number(e.target.value) || 0); syncDemoLines(p); touch(p); paintSel(); } return; }
     if (hr && e.target.dataset.hk) { const h = (p.drawing.hatsu || []).find(x => x.id === hr.dataset.hatsu); if (h) { const k = e.target.dataset.hk; h[k] = e.target.type === 'checkbox' ? e.target.checked : Math.max(0, Number(e.target.value) || 0); syncDemoLines(p); touch(p); paintSel(); } return; }
     const k = e.target.dataset.fx;
-    if (k && fsel >= 0) { const x = fxList()[fsel]; if (!x) return; x[k] = e.target.value; x.edited = true; if (k === 'back' || k === 't') x.out = null; touch(p); paintSel(); }
+    if (k && fsel >= 0) { const x = fxList()[fsel]; if (!x) return; x[k] = k === 'bowls' ? bowlCount(e.target.value) : e.target.value; x.edited = true; if (k === 'back' || k === 't') x.out = null; touch(p); paintSel(); }
   });
   body.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
@@ -2252,6 +2262,7 @@ function stepRooms(ctx) {
         const q3 = v => Math.round(v * 1000) / 1000;
         if (!p.drawing.fixtures) p.drawing.fixtures = [];
         p.drawing.fixtures.push({ t, b: [q3(addAt[0] - w / 2), q3(addAt[1] - h / 2), q3(addAt[0] + w / 2), q3(addAt[1] + h / 2)], back: bk, added: true });
+        if (t === 'washCounter') fsel = p.drawing.fixtures.length - 1;
         addAt = null; fsel = -1; touch(p); paintSel(); toast(`${FIX_NAMES[t]}を足しました`);
         return;
       }
@@ -2670,7 +2681,7 @@ async function cadExport(p) {
 /* 前の読み取りでコンセントの位置が無い器具（前に読んだ図面・自分で足した器具）：背面の壁に沿って
  * 便器は真ん中から33cm横、洗面カウンターは端から20cm、壁から7cm（前のKAKUと同じ寸法。横は右・上の側） */
 function outFallback(x) {
-  if (!x.b || !x.back || !(x.t === 'toilet' || x.t === 'counter')) return null;
+  if (!x.b || !x.back || !(x.t === 'toilet' || x.t === 'counter' || x.t === 'washCounter')) return null;
   const S = { N: [0, 1], S: [0, -1], E: [1, 0], W: [-1, 0] }[x.back]; if (!S) return null;
   const b = x.b, hor = !!S[1], wall = hor ? (S[1] > 0 ? b[3] : b[1]) : (S[0] > 0 ? b[2] : b[0]);
   const t = x.t === 'toilet' ? (hor ? (b[0] + b[2]) / 2 : (b[1] + b[3]) / 2) + 0.33 : (hor ? b[2] : b[3]) - 0.2;
