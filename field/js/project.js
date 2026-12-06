@@ -1,4 +1,4 @@
-import { addRoomOutlines, checkDxfLines, compareFloorReadings, confirmedRoomName, correctSupportedFloorAreas, detailGroups, floorReadingFaces, graphRoomAt, linesInSheet, recoverAdjacentDoorZones, recoverMissingDoorRooms, repairImportedFaces, repairOfficeFaces, roomLabelsForRegistration, straightenDoorThresholds, trimImportedDoorSweeps, withoutContainedFurniture } from './geometry-check.js';
+import { addRoomOutlines, checkDxfLines, compareFloorReadings, confirmedRoomName, correctSupportedFloorAreas, detailGroups, floorReadingFaces, graphRoomAt, linesInSheet, recoverAdjacentDoorZones, recoverMissingDoorRooms, recoverRectangularRooms, repairImportedFaces, repairOfficeFaces, roomLabelsForRegistration, straightenDoorThresholds, trimImportedDoorSweeps, withoutContainedFurniture } from './geometry-check.js';
 import { openPdfCompare, openRollLayout, openSheetCompare, openWallSet, showTakeoffTrace } from './field-tools.js';
 import { dimensionFaceMarks, fixtureLabelAt, furnitureComparisonAt, multiSheetFaceMarks, openingReview, roomAtUnpickedPoint, roomRegistrationSheet, roomRegistrationSheetGroups, verifiedDimensionLines } from './takeoff-assist.js';
 /* 案件の画面：① 現場 → ② 部屋 → ③ 工事 → ④ 確認 → ⑤ 書類 */
@@ -1548,6 +1548,12 @@ function stepRooms(ctx) {
       const before = d.plan;
       d.plan = recoverToiletCommonFloor(before, d.analysis, d.src2.texts, d.doors || [], d.open || {}, protectedDrawingFaces(d));
       d.toiletCommonRepair = 1;
+      if (d.plan !== before) { touch(p); rebaseUndo(p); }
+    }
+    if (d?.plan && d.v2?.faces?.length && d.reader !== 'v2' && d.src2?.texts?.length && d.rectangleRoomRepair !== 1) {
+      const before = d.plan;
+      d.plan = recoverRectangularRooms(before, d.v2, d.analysis, d.src2.texts, d.doors || [], protectedDrawingFaces(d));
+      d.rectangleRoomRepair = 1;
       if (d.plan !== before) { touch(p); rebaseUndo(p); }
     }
     autoReviewFloors(d);

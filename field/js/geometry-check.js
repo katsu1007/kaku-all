@@ -575,6 +575,77 @@ export function roomLabelsForRegistration(texts) {
     FLOOR_ROOM_NAME.test(t) || /^(?:大会議室|小会議室|会議室|応接室|休憩室|更衣室|給湯室|食堂|倉庫|作業室|書庫|玄関|廊下|(?:男女|男子|女子|多目的)?(?:トイレ|便所))$/.test(t));
 }
 
+// Recover a clearly named room when one reading found its enclosure and the
+// other only supplied interior fragments. The CAD supplies the final corners.
+export function recoverRectangularRooms(plan, alternate, analysis, texts, doors, protectedIds = new Set()) {
+  if (!alternate?.faces?.length || !plan.segs?.length || !doors.length) return plan;
+  const sheets = analysis?.sheets || [];
+  const labels = joinTexts(texts).texts.filter(({ t }) => /^(?:[大小]?会議室|応接室|打合せ室)(?:[A-Z0-9]+)?$/
+    .test(t.normalize('NFKC').replace(/\s/g, '')));
+  let faces = plan.faces;
+  for (const label of labels) {
+    const references = alternate.faces.filter(face => face.area >= 8 && face.area <= 65 && !face.hand &&
+      face.poly?.length >= 4 && !alternate.analysis?.marks?.[face.i] && insideFace(face, label));
+    if (references.length !== 1 || faces.some(face => face.recoveredRectangle && insideFace(face, label))) continue;
+    const [reference] = references, rough = faceBounds(reference.poly);
+    const scopes = sheets.filter(sheet => sheet.kind !== 'table' && withinSheet(rough, sheet.box));
+    if (scopes.length !== 1 || reference.area < (rough[2] - rough[0]) * (rough[3] - rough[1]) * 0.88) continue;
+    const lines = linesInSheet(plan.segs, scopes[0].box).filter(([x, y, a, b]) => Math.max(x, a) >= rough[0] - 0.25 &&
+      Math.min(x, a) <= rough[2] + 0.25 && Math.max(y, b) >= rough[1] - 0.25 && Math.min(y, b) <= rough[3] + 0.25);
+    const horizontal = lines.filter(([x, y, a, b]) => Math.abs(y - b) <= 0.004 && Math.abs(x - a) >= 2 &&
+      Math.abs(Math.min(x, a) - rough[0]) <= 0.16 && Math.abs(Math.max(x, a) - rough[2]) <= 0.16);
+    const options = new Map();
+    for (const [x, y, a] of horizontal) for (const [u, v, w] of horizontal) {
+      if (Math.abs(y - rough[1]) > 0.15 || Math.abs(v - rough[3]) > 0.15 || v - y < 2 ||
+          Math.abs(Math.min(x, a) - Math.min(u, w)) > 0.012 || Math.abs(Math.max(x, a) - Math.max(u, w)) > 0.012) continue;
+      const left = Math.min(x, a), right = Math.max(x, a), box = [left, y, right, v];
+      const poly = [[left, y], [right, y], [right, v], [left, v]];
+      if (!pip(label.x, label.y, poly) || overlapCoverage(poly, box, reference.poly).fraction < 0.94 ||
+          overlapCoverage(reference.poly, rough, poly).fraction < 0.94) continue;
+      const vertical = lines.filter(([x, y, a, b]) => Math.abs(x - a) <= 0.005 && Math.abs(y - b) >= 0.35 &&
+        [left, right].some(at => Math.abs(x - at) <= 0.082));
+      const runs = targetDoorRuns({ [reference.i]: alternate.open?.[reference.i] || [] }, poly).filter(run =>
+        doors.some(({ c, m, r }) => c && m && Math.abs(r - run.len) <= 0.08 && pip(...m, poly) &&
+          [run.a, run.b].some(([x, y]) => Math.hypot(c[0] - x, c[1] - y) <= 0.14)));
+      if (runs.length !== 1) continue;
+      const [run] = runs;
+      // Include the confirmed door threshold in the side's coverage.
+      const doorSide = [left, right].find(at => Math.abs(run.a[0] - at) <= 0.14 && Math.abs(run.b[0] - at) <= 0.14);
+      if (doorSide == null) continue;
+      const support = [...vertical, [doorSide, run.a[1], doorSide, run.b[1]]];
+      if ([left, right].some(at => perimeterSupport([[at, y], [at, v]], support, box) < 0.92)) continue;
+      const n = doorSide === left ? [-1, 0] : [1, 0];
+      options.set(box.join(','), { poly, box, runs: [{ ...run, n, a: [doorSide, run.a[1]], b: [doorSide, run.b[1]] }] });
+    }
+    if (options.size !== 1) continue;
+    const [{ poly, box, runs }] = options.values();
+    const area = Math.abs(signedArea(poly));
+    const fragments = new Set();
+    let conflict = false;
+    for (const face of faces) {
+      if (!face.poly || face.poly.length < 3) continue;
+      const bounds = faceBounds(face.poly);
+      if (bounds[0] >= box[2] || bounds[2] <= box[0] || bounds[1] >= box[3] || bounds[3] <= box[1]) continue;
+      if (analysis?.marks?.[face.i]?.type === 'frame' && face.area > area * 8 && !protectedIds.has(face.i)) continue;
+      const overlap = overlapCoverage(face.poly, bounds, poly);
+      if (overlap.area < 0.055) continue;
+      if (protectedIds.has(face.i) || face.hand || face.name || face.floorOnly || face.recoveredOpen || face.curtainZone ||
+          analysis?.marks?.[face.i] || face.area > area * 0.28 || overlap.fraction < 0.92 ||
+          !face.poly.every(point => pip(...point, poly) || nearOutline(point, poly, 0.08))) { conflict = true; break; }
+      fragments.add(face);
+    }
+    if (conflict || fragments.size < 2) continue;
+    const fragmentIds = new Set([...fragments].map(face => face.i));
+    if (faces.some(face => fragmentIds.has(face.floorParent))) continue;
+    const [anchor] = [...fragments].sort((a, b) => b.area - a.area);
+    const [cx, cy] = faceInteriorPoint(poly), peri = 2 * (box[2] - box[0] + box[3] - box[1]);
+    const room = { ...anchor, name: label.t, autoRoomName: label.t, poly, area, peri, cx, cy, ch: reference.ch || anchor.ch,
+      areaFromOutline: true, recoveredRectangle: true, recoveredOpen: runs };
+    faces = faces.filter(face => !fragments.has(face) || face === anchor).map(face => face === anchor ? room : face);
+  }
+  return faces === plan.faces ? plan : { ...plan, faces };
+}
+
 export function confirmedRoomName(original, alternate, segments, labels) {
   if (!original?.poly?.length || !alternate?.poly?.length || original.hand || alternate.hand ||
       !Number.isFinite(original.area) || !Number.isFinite(alternate.area) || original.area < 2 || original.area > 160) return '';
