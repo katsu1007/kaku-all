@@ -146,3 +146,79 @@ export function recoverSanitarySymbols(plan, analysis, texts, open, existing = [
   }
   return found.length ? [...existing, ...found] : existing;
 }
+
+function roundBowls(graph) {
+  return graph.faces.flatMap(({ points, area }) => {
+    if (!between(area, .11, .23) || points.length < 16) return [];
+    const b = bounds(points.map(p => [p.x, p.y]));
+    const w = b[2] - b[0], h = b[3] - b[1];
+    const [x, y] = center(b);
+    if (!between(w, .40, .54) || Math.abs(w - h) > .026 ||
+        !between(area / (w * h), .74, .81) ||
+        points.some(p => Math.abs(Math.hypot(p.x - x, p.y - y) - w / 2) > .015)) return [];
+    return [{ b, x, y, w }];
+  });
+}
+
+function bowlsInCounter(box, bowls) {
+  const axis = box[2] - box[0] > box[3] - box[1] ? 0 : 1;
+  const across = 1 - axis;
+  const { w, h } = axisShape(box, across);
+  const mid = center(box)[across];
+  if (!between(w, .75, 2.25) || !between(h, .50, .78)) return 0;
+  const nested = bowls.filter(({ b }) => b[0] >= box[0] + .01 && b[1] >= box[1] + .01 &&
+    b[2] <= box[2] - .01 && b[3] <= box[3] - .01)
+    .map(bowl => ({ ...bowl, along: axis ? bowl.y : bowl.x, depth: axis ? bowl.x : bowl.y }))
+    .sort((a, b) => a.along - b.along);
+  if (!nested.length || nested.length > 3 || nested.some(bowl => Math.abs(bowl.depth - mid) > .065)) return 0;
+  if (nested.slice(1).some((bowl, i) => !between(bowl.along - nested[i].along, .49, .88) ||
+      Math.abs(bowl.depth - nested[i].depth) > .04 || Math.abs(bowl.w - nested[i].w) > .035)) return 0;
+  const rowMid = (nested[0].along + nested.at(-1).along) / 2;
+  return Math.abs(rowMid - center(box)[axis]) <= .09 ? nested.length : 0;
+}
+
+function onOutline(point, poly) {
+  return poly.some(([x, y], i) => {
+    const [a, b] = poly[(i + 1) % poly.length];
+    const dx = a - x, dy = b - y, run = dx * dx + dy * dy;
+    if (!run) return false;
+    const at = Math.max(0, Math.min(1, ((point[0] - x) * dx + (point[1] - y) * dy) / run));
+    return Math.hypot(point[0] - x - at * dx, point[1] - y - at * dy) <= .012;
+  });
+}
+
+export function recoverRoundWashCounters(plan, analysis, texts, existing = []) {
+  const labels = texts.filter(label => toiletText(label.t));
+  if (!labels.length || !analysis?.sheets?.length || !plan.segs?.length) return existing;
+  const lines = [...plan.segs, ...(plan.dsegs || [])];
+  const byId = new Map(plan.faces.map(face => [face.i, face]));
+  const found = [];
+  for (const face of plan.faces) {
+    const recess = face.floorOnly && face.name === '設備下' && face.poly?.length === 4;
+    if (!recess && !face.toiletCommon) continue;
+    const parent = recess ? byId.get(face.floorParent) : face;
+    if (!parent || parent.hand || analysis.marks?.[parent.i]?.s) continue;
+    const sheet = roomRegistrationSheet(face, analysis.sheets);
+    const parentBox = bounds(parent.poly);
+    if (!sheet || roomRegistrationSheet(parent, analysis.sheets) !== sheet ||
+        !labels.some(({ x, y }) => inside(sheet.box, x, y) && inside(parentBox, x, y, 1.35))) continue;
+    const box = bounds(face.poly);
+    const graph = localGraph(lines, box, .07);
+    if (!graph) continue;
+    const bowls = roundBowls(graph);
+    if (!bowls.length) continue;
+    const tops = recess ? [box] : graph.faces.flatMap(cell => {
+      if (cell.points.length !== 4) return [];
+      const poly = cell.points.map(p => [p.x, p.y]), b = bounds(poly);
+      if (cell.area < boxArea(b) * .985 || !pip(...center(b), face.poly) ||
+          !poly.every(point => onOutline(point, face.poly))) return [];
+      return [b];
+    });
+    for (const b of tops) {
+      const count = bowlsInCounter(b, bowls);
+      if (!count || [...existing, ...found].some(f => duplicates(b, f.b))) continue;
+      found.push({ t: 'washCounter', b, bowls: count, source: 'sanitary-counter-geometry' });
+    }
+  }
+  return found.length ? [...existing, ...found] : existing;
+}

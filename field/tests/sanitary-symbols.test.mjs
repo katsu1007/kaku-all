@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { recoverSanitarySymbols } from '../js/reader2/sanitary-symbols.js';
+import { fixtureTakeoff } from "../js/fixture-takeoff.js";
+import { recoverRoundWashCounters, recoverSanitarySymbols } from '../js/reader2/sanitary-symbols.js';
 
 const ring = ([x, y, a, b]) => [[x,y],[a,y],[a,b],[x,b]];
 const outline = poly => poly.map((p, i) => [...p, ...poly[(i + 1) % poly.length]]);
@@ -39,4 +40,23 @@ test('a wash basin, office chair without toilet evidence, or mark in another pla
   assert.deepEqual(recoverSanitarySymbols(chair, { sheets }, [{ t: '事務室', x: .5, y: 1.4 }], open), []);
   assert.deepEqual(recoverSanitarySymbols(chair, { sheets }, labels, {}), []);
   assert.deepEqual(recoverSanitarySymbols(chair, { sheets: [...sheets, { ...sheets[0] }] }, labels, open), []);
+});
+
+test('a shared counter with two round bowls counts as one fixture after its floor is merged', () => {
+  const merged = { i: 10, toiletCommon: true, poly: [[0,0],[1.6,0],[1.6,2],[0,2],[0,.60]] };
+  const counter = outline(ring([0,0,1.6,.60]));
+  const circle = (x, y, radius) => outline(Array.from({ length: 36 }, (_, i) => {
+    const angle = i * Math.PI / 18;
+    return [x + radius * Math.cos(angle), y + radius * Math.sin(angle)];
+  }));
+  const context = { sheets: [{ ...sheets[0], use: true }] };
+  const lines = [...outline(merged.poly), ...counter, ...circle(.45,.30,.23), ...circle(1.15,.30,.23)];
+  const diagram = { faces: [merged], segs: lines };
+  const fixtures = recoverRoundWashCounters(diagram, context, labels);
+  assert.deepEqual(fixtureTakeoff(fixtures, context.sheets).map(({ type, bowls, qty }) => [type, bowls, qty]),
+    [['washCounter', 2, 1]]);
+  assert.equal(recoverRoundWashCounters(diagram, context, labels, fixtures), fixtures);
+  assert.deepEqual(recoverRoundWashCounters(diagram, context, [{ ...labels[0], t: '打合室' }]), []);
+  const divided = { ...diagram, segs: [...lines, [.8,0,.8,.6]] };
+  assert.deepEqual(recoverRoundWashCounters(divided, context, labels), []);
 });

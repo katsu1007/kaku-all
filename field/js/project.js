@@ -15,7 +15,7 @@ import { addFixtureFloorZones, withFixtureFloor } from './reader2/fixture-floors
 import { recoverToiletCommonFloor } from './reader2/toilet-common-floor.js';
 import { bowlCount, fixtureBowlSpec, fixtureTakeoff } from './fixture-takeoff.js';
 import { recoverSanitaryFixtures } from './sanitary-recognition.js';
-import { recoverSanitarySymbols } from './reader2/sanitary-symbols.js';
+import { recoverRoundWashCounters, recoverSanitarySymbols } from './reader2/sanitary-symbols.js';
 import { sanitaryZones } from './sanitary-zones.js';
 import { registerSanitaryTakeoff } from './sanitary-takeoff.js';
 import { curtainZones, separateCurtainFaces } from './reader2/curtain-zones.js';
@@ -1591,6 +1591,12 @@ function stepRooms(ctx) {
       const previous = d.fixtures || [];
       d.fixtures = recoverSanitarySymbols(d.plan, d.analysis, d.src2.texts, d.open || {}, previous);
       d.sanitarySymbols = 1;
+      if (d.fixtures !== previous) { touch(p); rebaseUndo(p); }
+    }
+    if (d?.plan && d.analysis?.sheets?.length && d.src2?.texts?.length && d.sanitaryCounters !== 1) {
+      const previous = d.fixtures || [];
+      d.fixtures = recoverRoundWashCounters(d.plan, d.analysis, d.src2.texts, previous);
+      d.sanitaryCounters = 1;
       if (d.fixtures !== previous) { touch(p); rebaseUndo(p); }
     }
     autoReviewFloors(d);
