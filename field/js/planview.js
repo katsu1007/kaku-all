@@ -8,6 +8,28 @@ export const roomColor = n => COLORS[(n || 0) % COLORS.length];
 /* 器具の絵：種類ごとの色と形。背面（壁側）の向き back：N・S・E・W */
 const FIX_COLOR = { toilet: '#ff8a3d', urinal: '#5ab7ff', counter: '#3ccf8e', washCounter: '#a477dd', washBasin: '#3ccf8e', sink: '#3ccf8e', slop: '#c084fc', trough: '#3ccf8e', bath: '#5ab7ff', kitchen: '#f3c04f', unknown: '#f3c04f' };
 const FIX_LABEL = { toilet: '便器', urinal: '小便器', counter: '洗面', washCounter: '洗面カウンター', washBasin: '洗面器', sink: '手洗', slop: 'SK', trough: '流し', bath: '浴槽', kitchen: 'キッチン', unknown: '？' };
+const sanitaryBadges = { toilet: '大', urinal: '小', washCounter: '台', washBasin: '洗', slop: 'SK' };
+const sanitaryPalette = { men: ['#81badb', '#4f9aca'], women: ['#ecafcb', '#d578a3'], shared: ['#a5cbbf', '#64a794'] };
+const inBox = ([l, b, r, t], x, y) => x >= l && x <= r && y >= b && y <= t;
+const sanitaryRect = ([l, b, r, t], attributes) => `<rect x="${l}" y="${-t}" width="${r-l}" height="${t-b}" ${attributes}/>`;
+
+function sanitaryLayers(rooms) {
+  return rooms.map(({ tone, box, subzones }) => {
+    const [light, dark] = sanitaryPalette[tone];
+    const paint = (bounds, color, opacity) => sanitaryRect(bounds, `fill="${color}" fill-opacity="${opacity}" stroke="${color}" stroke-opacity=".9" stroke-width="1" vector-effect="non-scaling-stroke"`);
+    return paint(box, light, .27) + subzones.map(zone => paint(zone.box, zone.kind === 'service' ? '#e6b55f' : dark, .51)).join('');
+  }).join('');
+}
+
+function sanitaryBadge(fixture, candidate = false) {
+  const [l, b, r, t] = fixture.b, x = (l + r) / 2, y = -(b + t) / 2;
+  const code = sanitaryBadges[fixture.t], color = FIX_COLOR[fixture.t];
+  const bowlSpec = fixture.t === 'washCounter' && Number.isSafeInteger(fixture.bowls) ? ` 1台・${fixture.bowls}ボウル` : '';
+  const detail = `${FIX_LABEL[fixture.t]}${bowlSpec}${candidate ? '（形状候補）' : ''}`;
+  return `<g class="sanitary-badge" data-r="0.1" transform="translate(${x} ${y})"><title>${detail}</title>
+    <circle r=".1" fill="${candidate ? 'var(--bg)' : color}" stroke="${candidate ? color : 'white'}" stroke-width="1.45" vector-effect="non-scaling-stroke"/>
+    <text dominant-baseline="central" text-anchor="middle" font-weight="750" fill="${candidate ? color : '#142538'}">${code}${candidate ? '？' : ''}</text></g>`;
+}
 function fixSymbol(x, lw) {
   const [x0, y0, x1, y1] = x.b, c = FIX_COLOR[x.t] || '#9aa7b8';
   const X0 = x0, X1 = x1, Y0 = -y1, Y1 = -y0, W = X1 - X0, H = Y1 - Y0, cx = (X0 + X1) / 2, cy = (Y0 + Y1) / 2;
@@ -44,6 +66,8 @@ const bgOn = () => { try { return localStorage.getItem('kaku-all-bg') !== '0'; }
 const gridOn = () => { try { return localStorage.getItem('kaku-all-grid') === '1'; } catch (e) { return false; } };
 const txtOn = () => { try { return localStorage.getItem('kaku-all-dtext') !== '0'; } catch (e) { return true; } };   // 図面の文字（最初は出す）
 export function planView(box, plan, opt = {}) {
+  const sanitary = opt.sanitary || [];
+  let sanitaryOn = sanitary.length > 0;
   /* 全体の大きさ：図面のずっと遠くにぽつんとある線（例として数百m離れた線）まで入れると、
      図面が点のように小さくなる。線の端の 1%〜99% の範囲を芯にして、芯の大きさの半分より外に出る線は入れない（区画は全部入れる） */
   const qs = (a) => { a.sort((p, q) => p - q); const k = Math.floor(a.length * 0.01); return [a[k], a[a.length - 1 - k]]; };
@@ -70,6 +94,7 @@ export function planView(box, plan, opt = {}) {
   box.innerHTML = `<div class="pv-wrap"><svg class="pv" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"><g id="${gid}">
       ${plan.faces.some(face => face.curtainZone) ? `<defs><pattern id="${hatchId}" width="${lw * 3}" height="${lw * 3}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="100%" height="100%" fill="var(--warn)" fill-opacity=".09"/><path d="M0 0V${lw * 3}" stroke="var(--warn)" stroke-width="${lw}" stroke-opacity=".7"/></pattern></defs>` : ''}
       ${opt.bg ? `<image class="pv-bg" href="${opt.bg.src}" x="0" y="0" width="${opt.bg.w * opt.bg.s}" height="${opt.bg.h * opt.bg.s}" preserveAspectRatio="none" opacity=".35" pointer-events="none" ${bgOn() ? '' : 'display="none"'}/>` : ''}
+      <g class="sanitary-zones" pointer-events="none">${sanitaryLayers(sanitary)}</g>
       <g class="faces"></g>
       <path d="${pathOf(plan.dsegs || [])}" fill="none" stroke="var(--faint)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-dasharray="4 3"/>
       <path d="${pathOf(plan.segs)}" fill="none" stroke="var(--text)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linecap="round" opacity=".85"/>
@@ -77,12 +102,14 @@ export function planView(box, plan, opt = {}) {
       ${opt.fixG ? `<path d="${opt.fixG}" transform="scale(0.001,0.001)" fill="none" stroke="var(--text)" stroke-width="1" vector-effect="non-scaling-stroke" opacity=".8" pointer-events="none"/>` : ''}
       ${opt.fixGd ? `<path d="${opt.fixGd}" transform="scale(0.001,0.001)" fill="none" stroke="var(--faint)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-dasharray="4 3" pointer-events="none"/>` : ''}
       <g class="fixes" pointer-events="none"></g>
+      <g class="sanitary-marks" pointer-events="none"></g>
       <g class="overlay" pointer-events="none"></g>
       <g class="dtexts" pointer-events="none" fill="var(--text)" opacity=".8" ${txtOn() ? '' : 'display="none"'}></g>
       <g class="labels" font-size="${fs}" text-anchor="middle"></g></g></svg>
     <div class="pv-note" hidden>拡大すると、区画の番号が出ます</div>
     <div class="pv-loupe" hidden><svg xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"><use href="#${gid}"/><g class="lp-mark"></g></svg></div>
-    <div class="pv-tools">${opt.extraTools || ''}${opt.bg ? `<button class="iconbtn pv-gridbtn ${bgOn() ? 'on' : ''}" data-z="bg" aria-pressed="${bgOn()}" title="下に敷いた図を出す・隠す">図</button>` : ''}${(plan.gsegs || []).length ? `<button class="iconbtn pv-gridbtn ${gridOn() ? 'on' : ''}" data-z="grid" aria-pressed="${gridOn()}" title="通り芯を出す・隠す">芯</button>` : ''}${opt.dtexts ? `<button class="iconbtn pv-gridbtn ${txtOn() ? 'on' : ''}" data-z="txt" aria-pressed="${txtOn()}" title="図面の文字を出す・隠す">字</button>` : ''}<button class="iconbtn" data-z="in" aria-label="拡大">＋</button><button class="iconbtn" data-z="out" aria-label="縮小">－</button><button class="iconbtn" data-z="fit" aria-label="全体を表示">⤢</button></div></div>`;
+    <div class="pv-tools">${opt.extraTools || ''}${sanitaryOn ? '<button class="iconbtn pv-gridbtn on" data-z="sanitary" aria-pressed="true" aria-label="衛生設備の色分け" title="衛生設備の色分け">色</button>' : ''}${opt.bg ? `<button class="iconbtn pv-gridbtn ${bgOn() ? 'on' : ''}" data-z="bg" aria-pressed="${bgOn()}" title="下に敷いた図を出す・隠す">図</button>` : ''}${(plan.gsegs || []).length ? `<button class="iconbtn pv-gridbtn ${gridOn() ? 'on' : ''}" data-z="grid" aria-pressed="${gridOn()}" title="通り芯を出す・隠す">芯</button>` : ''}${opt.dtexts ? `<button class="iconbtn pv-gridbtn ${txtOn() ? 'on' : ''}" data-z="txt" aria-pressed="${txtOn()}" title="図面の文字を出す・隠す">字</button>` : ''}<button class="iconbtn" data-z="in" aria-label="拡大">＋</button><button class="iconbtn" data-z="out" aria-label="縮小">－</button><button class="iconbtn" data-z="fit" aria-label="全体を表示">⤢</button></div></div>
+    ${sanitaryOn ? '<div class="small muted sanitary-legend">衛生区画（確認用）　青＝男子・桃＝女子・濃色＝個室・黄＝SK／収納<br>大＝大便器・小＝小便器・台＝洗面カウンター・洗＝洗面器・？＝器具候補</div>' : ''}`;
   const svg = box.querySelector('svg');
   /* 区画の番号の字：区画の大きさに合わせた大きさにして、画面で小さすぎて読めない字（7px 未満）は出さない。
    * 区画が何百もある図面で、字が重なって図が見えなくなるため。拡大すると、その大きさで読める区画から順に出る */
@@ -98,6 +125,12 @@ export function planView(box, plan, opt = {}) {
     visT = requestAnimationFrame(() => {
       const r = svg.getBoundingClientRect(); if (!r.width) return;
       const sc = Math.min(r.width / vb[2], r.height / vb[3]); let hid = 0;
+      svg.querySelectorAll('.sanitary-badge').forEach(badge => {
+        const pixels = Math.min(10, .14 * sc);
+        badge.setAttribute('display', pixels >= 5 ? 'inline' : 'none');
+        badge.querySelector('circle').setAttribute('r', pixels / sc);
+        badge.querySelector('text').setAttribute('font-size', (pixels * 1.03) / sc);
+      });
       svg.querySelectorAll('.labels text').forEach(t => { const fz = +t.dataset.fz || fs, on = fz * sc >= 7; if (on) { t.removeAttribute('display'); t.setAttribute('font-size', Math.min(fz, (+t.dataset.cap || 17) / sc)); } else { t.setAttribute('display', 'none'); hid++; } });   // 大きく拡大した時は、字を画面で 17px までにする
       /* 上に重ねる印（測った長さなど）で、画面の大きさを決めた物：data-px＝字の大きさ（px）、data-r＝丸の半径（px）。拡大しても画面で同じ大きさ */
       svg.querySelectorAll('.overlay [data-px]').forEach(t => { const px = +t.dataset.px; t.setAttribute('font-size', px / sc); t.setAttribute('stroke-width', px * 0.25 / sc); });
@@ -115,7 +148,16 @@ export function planView(box, plan, opt = {}) {
 
   function paint() {
     const fsel = opt.fixSel ? opt.fixSel() : -1;
-    svg.querySelector('.fixes').innerHTML = (opt.fixtures ? opt.fixtures() : []).map((x, k) => x.t === 'other' && k !== fsel ? '' : fixBox(x, lw, k === fsel)).join('');
+    const fixtures = opt.fixtures ? opt.fixtures() : [];
+    svg.querySelector('.fixes').innerHTML = fixtures.map((x, k) => x.t === 'other' && k !== fsel ? '' : fixBox(x, lw, k === fsel)).join('');
+    const withinSanitary = (x, y) => sanitaryOn && sanitary.some(room => inBox(room.box, x, y));
+    svg.querySelector('.sanitary-marks').innerHTML = sanitaryOn ? fixtures.filter(fixture => {
+      if (!sanitaryBadges[fixture.t] || fixture.b?.length !== 4) return false;
+      const [l, b, r, t] = fixture.b;
+      return withinSanitary((l + r) / 2, (b + t) / 2);
+    }).map(fixture => sanitaryBadge(fixture)).join('') +
+      sanitary.flatMap(room => room.marks).filter(mark => !fixtures.some(fixture => fixture.t === mark.t && fixture.b &&
+        inBox(fixture.b, (mark.b[0] + mark.b[2]) / 2, (mark.b[1] + mark.b[3]) / 2))).map(mark => sanitaryBadge(mark, true)).join('') : '';
     const sel = opt.selected ? opt.selected() : new Set();
     const byI = new Map(plan.faces.map(f => [f.i, f]));
     const RL = opt.rooms ? opt.rooms() : [], roomOf = new Map(); RL.forEach((r, k) => r.faces.forEach(i => roomOf.set(i, k)));
@@ -140,6 +182,7 @@ export function planView(box, plan, opt = {}) {
       const kind = m ? (m.s === 'join' ? 'まとめ済' : m.s === 'out' ? (m.type === 'frame' ? '図枠' : m.type === 'title' ? '表題欄' : m.type === 'sheet' ? '使わない図' : m.type === 'off' ? '区画ではない' : m.type?.startsWith('curtain-') ? '工事対象外' : '表') : '？') : '';
       if (m && m.hide) return '';   // 表・表題欄・区画ではない所は、区画の字を出さない（図面の文字を下の dtexts で出す）
       const [labelX, labelY] = labelAnchors.get(f.i) || [f.cx, f.cy];
+      if (!s && o == null && withinSanitary(labelX, labelY)) return '';
       if (m) return `<text x="${labelX}" y="${-labelY}" font-size="${fz}" data-fz="${fz}"${dz} fill="${m.s === 'out' ? 'var(--faint)' : 'var(--warn)'}" font-weight="700" pointer-events="none">${kind}<tspan x="${labelX}" dy="1.15em" font-weight="400" font-size="0.8em">区画${f.no}</tspan></text>`;
       return `<text x="${labelX}" y="${-labelY}" font-size="${fz}" data-fz="${fz}"${dz} fill="${s ? 'var(--accent)' : o != null ? roomColor(o) : 'var(--muted)'}" font-weight="700" pointer-events="none">区画${f.no}<tspan x="${labelX}" dy="1.15em" font-weight="400" font-size="0.8em">${(Math.round(f.area * 100) / 100)}㎡</tspan></text>`;
     }).join('') + RL.map(r => {
@@ -316,6 +359,14 @@ export function planView(box, plan, opt = {}) {
   box.querySelector('.pv-tools').addEventListener('click', e => {
     const z = e.target.closest('[data-z]'); if (!z) return;
     const r = svg.getBoundingClientRect();
+    if (z.dataset.z === 'sanitary') {
+      sanitaryOn = !sanitaryOn;
+      svg.querySelector('.sanitary-zones').setAttribute('display', sanitaryOn ? 'inline' : 'none');
+      box.querySelector('.sanitary-legend').hidden = !sanitaryOn;
+      z.classList.toggle('on', sanitaryOn);
+      z.setAttribute('aria-pressed', String(sanitaryOn));
+      paint(); return;
+    }
     if (z.dataset.z === 'txt') { const on = !txtOn(); try { localStorage.setItem('kaku-all-dtext', on ? '1' : '0'); } catch (e2) { /* 覚えられなくても切り替える */ }
       const g = svg.querySelector('.dtexts'); if (g) { if (on) g.removeAttribute('display'); else g.setAttribute('display', 'none'); }
       z.classList.toggle('on', on); z.setAttribute('aria-pressed', on); paint(); return; }

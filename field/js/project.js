@@ -15,6 +15,7 @@ import { addFixtureFloorZones, withFixtureFloor } from './reader2/fixture-floors
 import { recoverToiletCommonFloor } from './reader2/toilet-common-floor.js';
 import { bowlCount, fixtureBowlSpec, fixtureTakeoff } from './fixture-takeoff.js';
 import { recoverSanitaryFixtures } from './sanitary-recognition.js';
+import { sanitaryZones } from './sanitary-zones.js';
 import { curtainZones, separateCurtainFaces } from './reader2/curtain-zones.js';
 import { measuredWallLength, verifyWallOpenings, wallLineKey } from './reader2/wall-openings.js';
 import { modelFor, normalizeText } from './reader2/text.js';
@@ -1601,6 +1602,8 @@ function stepRooms(ctx) {
         return hits.length ? pickBounds[hits[0].i]?.why : '';
       };
       view = planView(body.querySelector('#dwgView'), p.drawing.plan, {
+        sanitary: sanitaryZones(p.drawing.plan, p.drawing.analysis?.sheets, p.drawing.src2?.texts || [],
+          p.drawing.doors || [], p.drawing.fixtures || []),
         pickFace: face => !blockedFace(face.i, pickBounds),
         skipPointPick: isCurtainPoint,
         skipNearbyPick: (x, y) => {
