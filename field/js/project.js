@@ -16,6 +16,7 @@ import { recoverToiletCommonFloor } from './reader2/toilet-common-floor.js';
 import { bowlCount, fixtureBowlSpec, fixtureTakeoff } from './fixture-takeoff.js';
 import { recoverSanitaryFixtures } from './sanitary-recognition.js';
 import { sanitaryZones } from './sanitary-zones.js';
+import { registerSanitaryTakeoff } from './sanitary-takeoff.js';
 import { curtainZones, separateCurtainFaces } from './reader2/curtain-zones.js';
 import { measuredWallLength, verifyWallOpenings, wallLineKey } from './reader2/wall-openings.js';
 import { modelFor, normalizeText } from './reader2/text.js';
@@ -1573,6 +1574,17 @@ function stepRooms(ctx) {
       d.plan = recoverRectangularRooms(before, d.v2, d.analysis, d.src2.texts, d.doors || [], protectedDrawingFaces(d));
       d.rectangleRoomRepair = 1;
       if (d.plan !== before) { touch(p); rebaseUndo(p); }
+    }
+    if (d?.plan && d.analysis?.sheets?.length && d.src2?.texts?.length && d.sanitaryTakeoff !== 1) {
+      const before = d.plan, previous = d.fixtures || [];
+      const doors = d.doors || [];
+      const zones = sanitaryZones(before, d.analysis.sheets, d.src2.texts, doors, previous);
+      const result = registerSanitaryTakeoff(before, zones, d.analysis, previous, doors, protectedDrawingFaces(d),
+        (d.reader === 'v2' ? d.v1 : d.v2)?.faces);
+      d.plan = result.plan;
+      d.fixtures = result.fixtures;
+      d.sanitaryTakeoff = 1;
+      if (d.plan !== before || d.fixtures !== previous) { touch(p); rebaseUndo(p); }
     }
     autoReviewFloors(d);
     return d;

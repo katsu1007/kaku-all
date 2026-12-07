@@ -138,10 +138,11 @@ export function sanitaryZones(plan, sheets, texts, doors = [], fixtures = []) {
         if (booth && !washing.some(fixture => contains(booth, middle(fixture.b))) &&
             !subzones.some(other => overlaps(other.box, booth))) subzones.push({ kind: 'booth', box: booth });
         const service = subzoneAtDoor(room, door, vertical, -1);
-        if (service && (washing.some(fixture => fixture.t === 'slop' && contains(service, middle(fixture.b))) ||
-            texts.some(text => /^(?:清掃|掃除)(?:道具|用具)(?:入れ|収納)$/.test(normalize(text.t)) &&
-              contains(service, [text.x, text.y]))) && !subzones.some(other => overlaps(other.box, service))) {
-          subzones.push({ kind: 'service', box: service });
+        if (service && !subzones.some(other => overlaps(other.box, service))) {
+          const hasSlop = washing.some(fixture => fixture.t === 'slop' && contains(service, middle(fixture.b)));
+          const hasStorage = texts.some(text => /^(?:清掃|掃除)(?:道具|用具)(?:入れ|収納)$/.test(normalize(text.t)) &&
+            contains(service, [text.x, text.y]));
+          if (hasSlop || hasStorage) subzones.push({ kind: 'service', name: hasSlop ? 'SK区画' : '収納', box: service });
         }
       }
       if (!subzones.some(zone => zone.kind === 'booth') || subzones.reduce((sum, zone) => sum + area(zone.box), 0) > area(room) * .8) continue;
@@ -150,8 +151,11 @@ export function sanitaryZones(plan, sheets, texts, doors = [], fixtures = []) {
         .filter(zone => !marked.some(fixture => fixture.t === 'toilet' && contains(zone.box, middle(fixture.b))))
         .map(zone => toiletMark(local, zone.box)).filter(Boolean);
       marks.push(...urinalMarks(local, room, subzones, marked));
+      const heights = new Set(texts.filter(text => between(text.x, room[0], room[2]) && Math.abs(text.y - label.y) < .16)
+        .flatMap(text => /^CH[:=≒≈]*([12]\d{3}|[34]\d{3})(?:mm)?$/i.exec(normalize(text.t))?.slice(1) || []));
+      const ch = heights.size === 1 ? Number([...heights][0]) / 1000 : 0;
       rooms.push({ name: label.name, tone: /^(?:男子|男性)/.test(label.name) ? 'men' :
-        /^(?:女子|女性)/.test(label.name) ? 'women' : 'shared', box: room, subzones, marks });
+        /^(?:女子|女性)/.test(label.name) ? 'women' : 'shared', box: room, subzones, marks, ch });
     }
   }
   return rooms;
