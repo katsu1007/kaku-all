@@ -14,6 +14,7 @@ import { roomFromThresholds } from './reader2/room-boundaries.js';
 import { addFixtureFloorZones, withFixtureFloor } from './reader2/fixture-floors.js';
 import { recoverToiletCommonFloor } from './reader2/toilet-common-floor.js';
 import { bowlCount, fixtureBowlSpec, fixtureTakeoff } from './fixture-takeoff.js';
+import { recoverSanitaryFixtures } from './sanitary-recognition.js';
 import { curtainZones, separateCurtainFaces } from './reader2/curtain-zones.js';
 import { measuredWallLength, verifyWallOpenings, wallLineKey } from './reader2/wall-openings.js';
 import { modelFor, normalizeText } from './reader2/text.js';
@@ -474,7 +475,7 @@ function r2row(d) {
 function fixSummary(d) {
   const fx = d.fixtures || [];
   if (!fx.length) return d.fixtures ? '<div class="small muted" style="margin-top:8px">器具は見つかりませんでした。</div>' : '';
-  const rows = fixtureTakeoff(fx, registrationSheets(d));
+  const rows = fixtureTakeoff(fx, registrationSheets(d), d.analysis?.regions);
   const candidates = {};
   rows.flatMap(row => row.fixtures).forEach(x => { const m = x.symbolMatch; if (m && m.verdict !== 'unknown' && m.category) candidates[m.category] = (candidates[m.category] || 0) + 1; });
   const candidateText = Object.entries(candidates).map(([name, n]) => `${name} ${n}`).join('・');
@@ -492,7 +493,7 @@ function fixLinesDialog(p, after) {
     toast('同じ階の別案が選ばれています。器具を拾う案を1つに絞ってください。', { bad: true });
     return;
   }
-  const rows = fixtureTakeoff(d.fixtures || [], sheets);
+  const rows = fixtureTakeoff(d.fixtures || [], sheets, d.analysis?.regions);
   const items = masterItems();
   const eligible = rows.filter(row => Object.hasOwn(FIX_ITEMS, row.type));
   if (!eligible.length) { toast('選んだ図に明細へ入れられる器具がありません。'); return; }
@@ -1541,6 +1542,12 @@ function stepRooms(ctx) {
         alternate.analysis, d.fixtures || [], d.plan.faces, d.src2.texts || []).faces;
       d.fixtureFloorRepair = 4;
       if (d.plan !== before || alternate?.faces !== oldFaces) { touch(p); rebaseUndo(p); }
+    }
+    if (d?.plan && d.src2?.texts?.length && d.analysis?.sheets?.length && d.sanitaryRecognition !== 1) {
+      const previous = d.fixtures || [];
+      d.fixtures = recoverSanitaryFixtures(d.plan, d.analysis.sheets, d.src2.texts, previous);
+      d.sanitaryRecognition = 1;
+      if (d.fixtures !== previous) { touch(p); rebaseUndo(p); }
     }
     if (d?.plan && d.src2?.texts?.length && d.curtainRepair !== 1) {
       const before = d.plan, alternate = d.reader === 'v2' ? d.v1 : d.v2;

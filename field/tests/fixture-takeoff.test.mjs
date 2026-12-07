@@ -22,3 +22,13 @@ test('an unconfirmed bowl count keeps the counter quantity and marks its specifi
   assert.equal(row.qty, 1);
   assert.equal(fixtureBowlSpec(row), 'ボウル数要確認');
 });
+
+test('symbols inside verified title blocks do not enter the fixture estimate', () => {
+  const fixtures = [
+    { t: 'washBasin', b: [1, 1, 2, 2] },
+    { t: 'counter', b: [1, 7, 2, 8] }
+  ];
+  const sheets = [{ box: [0, 0, 10, 10], use: true }];
+  const regions = [{ type: 'title', box: [0, 6, 10, 10] }];
+  assert.deepEqual(fixtureTakeoff(fixtures, sheets, regions).map(row => [row.type, row.qty]), [['washBasin', 1]]);
+});
