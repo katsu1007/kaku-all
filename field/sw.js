@@ -1,6 +1,6 @@
 /* KAKU Service Worker — オフライン対応とキャッシュ管理
  * アプリを更新したら VERSION の数字を上げてください（古いキャッシュが自動で消えます）。 */
-const VERSION = "2026-12-07.3";
+const VERSION = "2026-12-07.4";
 const CACHE = "kaku-all-" + VERSION;
 
 /* 最初に必ず保存するもの（これが揃えばオフラインで起動できる） */
@@ -16,6 +16,7 @@ const CORE = [
   "./js/sanitary-recognition.js",
   "./js/sanitary-zones.js",
   "./js/sanitary-takeoff.js",
+  "./js/reader2/sanitary-symbols.js",
   "./js/workcheck.js",
   "./js/takeoff-assist.js",
   "./js/geometry-check.js",

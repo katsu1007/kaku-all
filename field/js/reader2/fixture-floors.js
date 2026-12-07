@@ -3,6 +3,7 @@ import { pip } from '../lighting.js';
 import { faceInteriorPoint } from '../drawing.js';
 import { roomRegistrationSheet } from '../takeoff-assist.js';
 import { outlineOfCells, simpleRing } from './room-boundaries.js';
+import { urinalSymbol } from './sanitary-symbols.js';
 
 const equipmentNames = { counter: '洗面台下', washCounter: '洗面台下', washBasin: '洗面台下', sink: '洗面台下', slop: 'SK下' };
 const round = n => Math.round(n * 1000) / 1000;
@@ -209,19 +210,7 @@ function attachedSymbols(plan, faces, sheets, texts) {
         pip(d.x, d.y, s.poly));
       const wash = drain && Math.min(s.w, s.h) >= .26 && Math.max(s.w, s.h) <= .66 &&
         s.area >= s.w * s.h * .84;
-      const urinal = [false, true].some(vertical => {
-        const axisWidth = vertical ? s.h : s.w, depth = vertical ? s.w : s.h;
-        if (axisWidth < .42 || axisWidth > .5 || depth < .25 || depth > .33 || s.area < .1 || s.area > .14) return false;
-        const inner = symbols.filter(d => {
-          const w = vertical ? d.h : d.w, h = vertical ? d.w : d.h;
-          const across = vertical ? Math.abs(d.y - s.y) : Math.abs(d.x - s.x);
-          const offset = vertical ? d.x - s.x : d.y - s.y;
-          return d.area >= .009 && d.area <= .037 && w >= .235 && w <= .34 && h >= .13 && h <= .205 &&
-            across <= .035 && Math.abs(offset) >= .12 && Math.abs(offset) <= .21;
-        });
-        return inner.some(a => inner.some(b => a.area < .019 && b.area > .021 &&
-          Math.hypot(a.x - b.x, a.y - b.y) < .06));
-      });
+      const urinal = urinalSymbol(s, symbols);
       if (!wash && !urinal) continue;
       const touches = outline(face.poly).some(({ x1, y1, x2, y2 }) => {
         const dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy;
